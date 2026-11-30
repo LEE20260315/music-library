@@ -69,12 +69,24 @@ def load_lib():
 
 WEB_RESIDUE = re.compile(r"Biography:|Disclaimer|Tracks Albums|Listeners Journal|Similar Artists Charts|Tags Listeners")
 NEWS_PREFIX = re.compile(r"^【[^】]*(爆料|巡演|待公布|主办方|新闻|消息)[^】]*】")
+# 抓轨日志 / DR 报告 / CUE：这类文本一旦进了 intro 或 artistInfo，整栏就全是废的。
+# 只认硬标志（表头、Analyzed folder、EAC 固定句、CUE 指令、长分隔线），避免误伤正常传记。
+RIPLOG = re.compile(
+    r"^\s*DR\s+Peak\s+RMS\s+Filename\s*$"
+    r"|^\s*DR\d{1,2}\s+-?\d+(?:\.\d+)?\s*dB\s+-?\d+(?:\.\d+)?\s*dB\s+\S"
+    r"|^\s*Analyzed(?:\s+folder)?:\s*\S"
+    r"|Official DR value|Number of files:\s*\d"
+    r"|Exact Audio Copy|EAC extraction logfile|Used output format|Read mode\s*:|Extraction speed|There were errors|Copy OK"
+    r"|^\s*(FILE\s+\"|TRACK\s+\d+\s+AUDIO|INDEX\s+\d{2}\s+\d{2}:|PERFORMER\s+\"|TITLE\s+\"|REM\s+\w+\s)"
+    r"|^-{20,}\s*$",
+    re.I | re.M)
 
 
 def scan_intro(albums):
     """介绍字段问题。返回 dict 各分组。"""
     same_ai, short_placeholder = [], []
     web_residue, news_prefix = [], []
+    rip_log = []
     intro_groups = collections.defaultdict(list)
     ai_groups = collections.defaultdict(list)
     for i, a in enumerate(albums):
@@ -90,6 +102,9 @@ def scan_intro(albums):
         m = NEWS_PREFIX.match(intro) or NEWS_PREFIX.match(ai)
         if m:
             news_prefix.append((tag, m.group(0)))
+        for field, val in (("intro", intro), ("artistInfo", ai)):
+            if val and RIPLOG.search(val):
+                rip_log.append((tag, field, val.splitlines()[0][:60] if val.splitlines() else ""))
         if intro:
             intro_groups[norm(intro)].append(i)
         if ai:
@@ -112,6 +127,7 @@ def scan_intro(albums):
         "ai_cross": cross_artist(ai_groups),
         "web_residue": web_residue,
         "news_prefix": news_prefix,
+        "rip_log": rip_log,
     }
 
 
@@ -267,6 +283,11 @@ def write_report(albums, intro, covers, lyr, out_path):
     for t, s in intro["news_prefix"]:
         w("- 新闻前缀: %s => `%s`" % (t, s))
     w("")
+    w("### 1.6 抓轨日志/DR 报告/CUE 误入介绍栏: %d 条" % len(intro["rip_log"]))
+    w("")
+    for t, f, s in intro["rip_log"]:
+        w("- %s 的 %s ← `%s`" % (t, f, s))
+    w("")
 
     w("## 二、封面")
     w("")
@@ -327,7 +348,7 @@ def write_report(albums, intro, covers, lyr, out_path):
 
 def must_fix_count(intro, covers, lyr):
     return (len(intro["same_ai"]) + len(intro["short"])
-            + len(intro["intro_cross"]) + len(intro["ai_cross"])
+            + len(intro["intro_cross"]) + len(intro["ai_cross"]) + len(intro["rip_log"])
             + len(covers["cross"])
             + len(lyr["no_ts"]) + len(lyr["too_short"])
             + len(lyr["share_albums"]) + len(lyr["stale"]) + lyr["hit_no_shard"])
