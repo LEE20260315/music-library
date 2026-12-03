@@ -168,7 +168,7 @@ html[data-theme="night"] .theme-btn .ic-moon{display:none}
 .vinyl-label::after{z-index:3}
 .fade-btn{border:1px solid var(--line);background:var(--paper-2);color:var(--ink-soft);border-radius:999px;padding:3px 9px;font-size:10.5px;line-height:1.5;cursor:pointer;transition:.2s;white-space:nowrap}
 .fade-btn.on{background:var(--terra);border-color:var(--terra);color:#fff}
-/* 播放模式：一个按钮循环切换 顺序 → 单曲循环 → 乱序，图标自己说明状态 */
+/* 播放模式：一个按钮循环切换 顺序 → 列表循环 → 单曲循环 → 乱序，图标自己说明状态 */
 .mode-btn{border:1px solid var(--line);background:var(--paper-2);color:var(--ink-soft);border-radius:999px;width:34px;height:34px;cursor:pointer;font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center;transition:.2s;flex:none}
 .mode-btn:hover{border-color:var(--terra);color:var(--terra)}
 .mode-btn.on{background:var(--terra);border-color:var(--terra);color:#fff}
@@ -735,7 +735,7 @@ body.has-mini{padding-bottom:66px}
           <button class="tbtn" id="playBtn" title="播放/暂停"></button>
           <button class="tbtn sm" id="nextBtn" title="下一首"></button>
           <button class="mode-btn" id="modeBtn" type="button" title="播放模式：顺序播放" aria-label="切换播放模式"></button>
-          <!-- 顺序列表 → 单曲循环 → 乱序洗牌，点一下换一种，图标自己说明当前是哪种 -->
+          <!-- 顺序（播完停） → 列表循环 → 单曲循环 → 乱序洗牌，点一下换一种，图标自己说明当前是哪种 -->
           <!-- 淡入淡出靠 margin-left:auto 顶到行末，正好压在上面「4:53」那个时间的正上方 -->
           <button class="fade-btn" id="fadeBtn" type="button" title="切歌时淡入淡出" aria-pressed="false">淡入淡出：关</button>
         </div>
@@ -1273,7 +1273,9 @@ const ICON={
   next:'<svg class="ico f" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l10-7z"/></svg>',
   play:'<svg class="ico f" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>',
   pause:'<svg class="ico f" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h4v15H7zM13 4.5h4v15h-4z"/></svg>',
-  // 顺序播放 = 整列循环（播完回到第一首），用通行的循环箭头
+  // 顺序播放 = 一首接一首往下，播到本专辑最后一首就停：用列表图标，别拿循环箭头冒充
+  seq:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>',
+  // 列表循环 = 整张专辑播完回到第一首，用通行的循环箭头
   order:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
   // 单曲循环 = 循环箭头里带个 1
   one:'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/><path d="M11 10h1.5v4.5"/></svg>',
@@ -1993,18 +1995,24 @@ if('mediaSession' in navigator){
   set('seekto',d=>{if(!seekable()||d.seekTime==null)return;suppressEnded=true;setPos(Math.min(seekLimit(),d.seekTime));updateProgress();syncLyric();setTimeout(()=>{suppressEnded=false;},300);});
 }
 /* ===== 播放模式 =====
-   顺序 play → 单曲循环 one → 乱序 shuffle，点按钮循环切换，记住上次的选择。
+   顺序 seq → 列表循环 loop → 单曲循环 one → 乱序 shuffle，点按钮循环切换，记住上次的选择。
+   顺序＝一首接一首，播到本专辑最后一首就停；列表循环＝末曲播完回到第一首接着来。
    乱序时把剩下的曲目打乱成一个队列，放完一遍再重新洗牌——不是每首都随机，
    否则同一首可能连出三次、有的永远轮不到。 */
-const MODES=[{k:'play',icon:'order',name:'顺序播放'},{k:'one',icon:'one',name:'单曲循环'},{k:'shuffle',icon:'shuffle',name:'乱序播放'}];
-let playMode='play',shuffleQueue=[];
-try{const m=localStorage.getItem('sirius-mode');if(MODES.some(x=>x.k===m))playMode=m;}catch(e){}
+const MODES=[{k:'seq',icon:'seq',name:'顺序播放'},{k:'loop',icon:'order',name:'列表循环'},{k:'one',icon:'one',name:'单曲循环'},{k:'shuffle',icon:'shuffle',name:'乱序播放'}];
+let playMode='seq',shuffleQueue=[];
+try{
+  const m=localStorage.getItem('sirius-mode');
+  // 旧存档里的 play 本来就是"播完即停"，直接算顺序播放；列表循环是新增的 loop
+  if(m==='play')playMode='seq';
+  else if(MODES.some(x=>x.k===m))playMode=m;
+}catch(e){}
 function modeInfo(){return MODES.find(m=>m.k===playMode)||MODES[0];}
 function syncModeBtn(){
   const b=$('modeBtn'),i=modeInfo();
   setIcon(b,ICON[i.icon]||ICON.order);
   b.title='播放模式：'+i.name;b.setAttribute('aria-label','播放模式：'+i.name);
-  b.classList.toggle('on',playMode!=='play');
+  b.classList.toggle('on',playMode!=='seq');   // 顺序是默认档，其余三种才点亮，一眼能看出改过
 }
 function refillShuffle(from){
   const n=cur?cur.tracks.length:0;
@@ -2145,7 +2153,8 @@ audio.addEventListener('ended',()=>{
   if(dragging||suppressEnded)return;
   setVolumeFactor(1);
   // 播完一首之后去哪，全交给播放模式决定：
-  // 单曲循环＝原地重放，乱序＝队列里的下一首，顺序＝本专辑下一首，到末曲就收工。
+  // 单曲循环＝原地重放，乱序＝队列里的下一首，顺序/列表循环＝本专辑下一首；
+  // 顺序到末曲收工，列表循环回到第一首接着来。
   if(!cur){syncPlaybackUI(false);return;}
   if(playMode==='one'){playIdx(curIdx);return;}
   if(playMode==='shuffle'){
@@ -2153,6 +2162,7 @@ audio.addEventListener('ended',()=>{
     if(shuffleQueue.length){playIdx(shuffleQueue.shift());return;}
   }
   if(curIdx+1<cur.tracks.length){playIdx(curIdx+1);return;}
+  if(playMode==='loop'){playIdx(0);return;}   // 列表循环：最后一首播完回第一首接着放
   nowLocked=true;syncPlaybackUI(false);stopInline();$('now').innerHTML='<b>播放完毕</b> · '+esc(cur.album);
 });
 audio.addEventListener('timeupdate',()=>{if(!dragging)updateProgress();syncLyric();});
