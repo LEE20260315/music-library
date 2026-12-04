@@ -51,6 +51,7 @@ const MIME = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.lrc': 'text/plain; charset=utf-8',
@@ -72,7 +73,7 @@ const MIME = {
   '.cue': 'text/plain; charset=utf-8',
   '.pdf': 'application/pdf'
 };
-const TEXTUAL = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.txt', '.md', '.lrc', '.svg']);
+const TEXTUAL = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.webmanifest', '.txt', '.md', '.lrc', '.svg']);
 
 function mime(p) {
   return MIME[path.extname(p).toLowerCase()] || 'application/octet-stream';
@@ -103,7 +104,10 @@ function parseRange(header, size) {
    _备份/ 里的 data.js 存档、启动器/*.vbs，写个文件名就能下载。而这个服务监听
    0.0.0.0，一开 Cloudflare 隧道，拿到网址的人也能这样读。
    现在只放行播放器真正用到的那几样，其余一律当作不存在。 */
-const PUBLIC_FILES = new Set([INDEX, 'data.js', 'durations.js']);
+const PUBLIC_FILES = new Set([INDEX, 'data.js', 'durations.js',
+  'favicon.ico', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'favicon-48.png',
+  'apple-touch-icon.png', 'apple-touch-icon-167.png', 'apple-touch-icon-152.png',
+  'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'manifest.webmanifest']);
 const PUBLIC_DIRS = ['无损', '_covers', '_lyrics'];
 function isPublicRel(rel) {
   const p = String(rel).split(path.sep).join('/');
