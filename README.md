@@ -106,7 +106,7 @@ node music-server.js
 
 瀏覽器啟 `http://127.0.0.1:8099/` 可也。欲並隧道而起，雙擊 `启动器\启动全部.vbs`。
 
-亦可雙擊 `音乐库.html`，以 `file://` 直啟而聽；**惟入庫必經本機服務**——徒啟靜頁，可聽而不可納。
+亦可雙擊 `音乐库.html`，以 `file://` 直啟而聽；**入庫則請用 `http://127.0.0.1:8099/`**（服務端直寫）。`file://` 頁面只走瀏覽器自身的選目錄，且 Chrome 157 的 `showDirectoryPicker` 有回歸，不保證可用。
 
 ### 維護諸令
 
@@ -158,6 +158,8 @@ python 音乐库.py 歌词    # 採歌詞而離線整之
 | `/api/*` 諸介面 | 否 | 惟入庫用之；雙擊而啟者猶可聽，惟不可納 |
 
 本機服務所供：`/api/ping`、`/api/import/scan`、`POST /api/import/commit`、`POST /api/import/probe`、`POST /api/import/folder`、`POST /api/browse`。播放之鏈，不經諸此。
+
+<sub>※ 寫庫諸介面只認 `http://127.0.0.1:8099` 與 `http://localhost:8099` 的同源請求；`Origin:null`、其他 localhost 埠、帶轉發頭的請求一概 403。`file://` 頁面不再調服務端寫介面。</sub>
 
 ---
 

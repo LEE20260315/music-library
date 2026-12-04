@@ -404,14 +404,23 @@ function commitImport(rels) {
   return { added: picked.length, tracks: trk, backup: '_备份/' + path.basename(bak), total: data.albums.length, update: u, albums: picked, skippedDup };
 }
 
-/* 从 file:// 双击打开的页面也会来调这些接口，那是个不透明来源（Origin: null）。
-   只对「null」和本机页面放行，别的网站一律不给跨域写库的机会。 */
+/* 写接口的「同源」判定。
+   浏览器发 POST 一定带 Origin，而 Origin 是页面脚本改不了的；只认
+   http://<本机 Host>:端口。这样 Origin:null 的沙箱 iframe、别的 localhost
+   端口、以及伪造的跨站页面都进不来。file:// 页面没有同源身份，改走浏览器
+   自己的选目录，不再调服务端写接口。 */
+function sameOrigin(req) {
+  const host = String(req.headers.host || '').toLowerCase();
+  const okHost = host === '127.0.0.1:' + PORT ||
+                 host === 'localhost:' + PORT ||
+                 host === '[::1]:' + PORT;
+  if (!okHost) return false;
+  return String(req.headers.origin || '') === 'http://' + host;
+}
+
 function corsHeaders(req) {
   const o = req.headers.origin || '';
-  // file:// 打开的页面，Origin 一般是字面量 "null"；
-  // 带 --allow-file-access-from-files 启动的浏览器会发 "file://"。两种都认。
-  const fromFile = (o === 'null' || o === 'file://' || o.startsWith('file://'));
-  if (!fromFile && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(o)) return null;
+  if (!sameOrigin(req)) return null;
   return {
     'Access-Control-Allow-Origin': o,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -428,7 +437,6 @@ function sendJson(req, res, code, obj) {
     'Content-Length': body.length,
     'Cache-Control': 'no-store'
   }, corsHeaders(req) || {});
-  headers['Access-Control-Allow-Origin'] = headers['Access-Control-Allow-Origin'] || 'null';
   res.writeHead(code, headers);
   res.end(body);
 }
@@ -552,7 +560,7 @@ function handleApi(req, res, pathname) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     if (!/^application\/json\b/i.test(String(req.headers['content-type'] || '')))
       return sendJson(req, res, 415, { error: '只接受 application/json' });
-    if (req.headers.origin && !corsHeaders(req))
+    if (!sameOrigin(req))
       return sendJson(req, res, 403, { error: '不接受来自其它网站的写入请求' });
   }
 

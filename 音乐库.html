@@ -2549,16 +2549,22 @@ function addUpdate(date,title,text){
    选完目录却立刻 reject 成 AbortError（Chromium 582927035 / 582407452 / 583003036），
    页面这边无论怎么重试都没救，而入库本来就不需要浏览器参与。
 
-   两种打开方式都走这条路：
-   · http://127.0.0.1:8099/ → 同源，直接请求相对地址；
-   · file:// 双击打开 → 页面没有服务，但本机服务多半在跑，用绝对地址请求 127.0.0.1:8099
-     （服务端给了 CORS 白名单，见 music-server.js 的 corsHeaders）。
-   两条都连不上才退回浏览器自己的 File System Access（那条在 Chrome 157 上就是上面那个 bug）。 */
-const API=(location.protocol==='file:')?'http://127.0.0.1:8099/':'';
+   只有 http://127.0.0.1:8099/ 这一条：同源，直接请求相对地址。
+   file:// 双击打开的页面没有同源身份，不再拿绝对地址调服务端写接口，直接走浏览器
+   自己的 File System Access（那条在 Chrome 157 上就是上面那个 bug；能用则用，
+   不能用就提示改用 127.0.0.1 打开）。 */
+// 写接口只认同源 http 页面；file:// 页面走 impPicker()，不再用绝对地址冒充本机。
+const API='';
 
 async function impStart(){
   const btn=$('importBtn');
   ilogReset();
+  // file:// 页面没有同源身份，服务端写接口只认 http://127.0.0.1:8099；
+  // 这里不再拿绝对地址去冒充本机，改用浏览器自己的选目录。
+  if(location.protocol==='file:'){
+    ilog('file:// 页面：改用浏览器选目录，不走服务端写接口');
+    return impPicker();
+  }
   btn.disabled=true;btn.textContent='连接服务器…';
   impProgress('正在连接本机服务…','入库不经浏览器：本机服务直接读写 E:\01-音乐。',0);
   let ping=null;
