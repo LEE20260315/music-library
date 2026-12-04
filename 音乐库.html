@@ -1889,7 +1889,10 @@ function syncLyric(force){
   }
   curLyricIdx=idx;
 }
+// iPadOS 13 起 Safari 默认报 "Macintosh"，只能靠触点数认出来；
+// 只按 pointer:coarse 判断会漏掉接了触控板的 iPad，那会走桌面路径、被 iOS 拦掉自动播放。
 const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||
+  (/Macintosh/.test(navigator.userAgent)&&(navigator.maxTouchPoints||0)>1)||
   (matchMedia&&matchMedia('(pointer:coarse)').matches&&/Macintosh/.test(navigator.userAgent));
 // 桌面端整曲预载上限 512MB，移动端压到 192MB：绝大多数单曲在 100MB 内，
 // 留出余量又不至于把手机内存吃光。超过上限仍旧边下边播。
