@@ -266,9 +266,7 @@ body.has-mini{padding-bottom:66px}
   animation-delay:calc(var(--i,0) * 4ms);animation-name:cardOut}
 .wall.fx-fly.leaving .card{animation-name:flyOut}
 .wall.fx-deal.leaving .card{animation-name:dealOut}
-@media(prefers-reduced-motion:reduce){
-  .wall .card,.wall.leaving .card{animation:none}
-}
+
 /* 早期版本的「换一批」书签样式，已废弃（现在按钮在工具栏里），保留注释说明来历。 */
 /* 数据加载失败时的重试钮：不要复用 .shuffle-main，
    那是贴在墙右边的竖排书签（writing-mode:vertical-rl + 62x186 固定尺寸），
@@ -612,8 +610,61 @@ body.has-mini{padding-bottom:66px}
 .ib-tip{margin-left:auto}
 .imp-item .iw{font-size:10px;color:var(--terra);white-space:nowrap}
 .imp-item.warn .ia{color:var(--ink-faint)}
-</style>
-</head>
+/* ===== 平板 / 手机 =====
+   手机和平板不是"缩小版桌面"：封面墙走网格、侧栏先收起，每批张数按视口给
+   （见 JS 的 batchSize），一屏能看完，不用拖着找按钮。
+   「换一批」原来吸附在侧栏边框上，窄屏没有那条边框，它会被排到整面墙的末尾——
+   所以窄屏改成工具栏里的一枚胶囊，滚动时也跟着工具栏停住。 */
+.shuffle-inline{display:none;align-items:center;gap:6px;flex:none;
+  border:1px solid var(--line);background:var(--paper-2);color:var(--ink-soft);
+  border-radius:999px;padding:2px 11px;font-size:12px;line-height:24px;cursor:pointer;transition:.2s}
+.shuffle-inline:hover,.shuffle-inline:active{border-color:var(--terra);color:var(--terra)}
+.shuffle-inline .ico{width:14px;height:14px;stroke-width:1.9}
+.shuffle-inline.spin .ico{animation:miniNudge .5s ease}
+@keyframes miniNudge{50%{transform:rotate(180deg)}}
+/* 系统开了「减弱动态效果」时，翻封面默认不演；这是个人库，想看得热闹一点就点页脚那个开关 */
+.fx-btn{border:0;background:none;color:var(--ink-faint);font:inherit;font-size:10px;padding:0 2px;cursor:pointer;
+  text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.fx-btn.on{color:var(--terra)}
+.footer{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+html[data-fx="off"] .wall .card,html[data-fx="off"] .wall.leaving .card{animation:none}
+@media(prefers-reduced-motion:reduce){
+  html:not([data-fx="on"]) .wall .card,html:not([data-fx="on"]) .wall.leaving .card{animation:none}
+}
+@media(max-width:1100px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .layout>.sidebar{display:none}
+  .wall{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:14px}
+  .shuffle-main{display:none}
+  .shuffle-inline{display:inline-flex}
+}
+@media(max-width:620px){
+  header{padding:18px 0 10px}
+  h1{font-size:26px;margin-bottom:2px}
+  .eyebrow{margin-bottom:7px}
+  .subrow{gap:9px 16px;padding-bottom:10px}
+  .sub{display:none}
+  .stats{margin-left:0;width:100%;display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;margin-top:6px;padding-top:10px}
+  .stat b{font-size:19px}
+  .stat span{font-size:10px}
+  .stats .libbtn{grid-column:1/-1;justify-self:start;margin:5px 0 0;padding:5px 14px;font-size:11.5px}
+  .search{margin-left:0;flex:1;min-width:100px;width:auto}
+  .search input,.search input:focus{width:100%}
+  .toolrow{gap:8px}
+  .tab{padding:6px 10px;font-size:12px}
+  .wall{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px}
+  .wall .card .cap{height:40px}
+  .wall .card .nm{font-size:11px}
+  .wall .card .ar{font-size:9.5px}
+  .wrap{padding:0 16px calc(36px + env(safe-area-inset-bottom))}
+}
+/* 触屏没有 hover：进度条给粗一点、把手常驻，才看得出这里能拖 */
+@media(hover:none){
+  .prog{height:8px}
+  .prog::before{top:-16px;bottom:-16px}
+  .prog .knob{opacity:.9;width:15px;height:15px}
+}
+</style></head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
   <!-- 铅字斑驳：腐蚀一圈取边缘 → 噪声筛掉大部分 → 从原字里挖掉留下的那部分 -->
@@ -655,6 +706,10 @@ body.has-mini{padding-bottom:66px}
         <div class="toolrow">
           <div class="tabs" id="tabs"></div>
           <div class="search"><input id="search" placeholder="搜艺人、专辑或曲目…"></div>
+          <button class="shuffle-inline" id="shuffleMini" type="button" aria-label="换一批专辑">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.5 2.3"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 22 4-4-4-4"/></svg>
+            <span>换一批</span>
+          </button>
         </div>
       </div>
       <main id="main"></main>
@@ -669,7 +724,7 @@ body.has-mini{padding-bottom:66px}
       <ul class="tree" id="timeline"></ul>
     </aside>
   </div>
-  <div class="footer">本地播放 · 全相对路径 · 插上这块盘，任意电脑双击即可</div>
+  <div class="footer"><span>本地播放 · 全相对路径 · 插上这块盘，任意电脑双击即可</span><button class="fx-btn" id="fxBtn" type="button" title="系统开启「减弱动态效果」时，翻封面会自动关掉；点这里可以强制打开">封面动效：开</button></div>
 </div>
 
 <div class="player" id="player">
@@ -897,14 +952,14 @@ A.forEach(al=>{if(al.quality&&!QUALITY_OK.test(al.quality))al.quality='未标注
 const DESIGN_W=1440;
 function fitToViewport(){
   const vw=Math.min(window.innerWidth||DESIGN_W,DESIGN_W*1.75);
-  const z=vw<900?1:Math.min(1.75,Math.max(0.78,vw/DESIGN_W));
+  const z=vw<1200?1:Math.min(1.75,Math.max(0.78,vw/DESIGN_W));
   document.documentElement.style.setProperty('--fit',String(z));
   document.documentElement.style.zoom=z===1?'':String(z);
 }
 fitToViewport();
 let fitTimer=0;
-window.addEventListener('resize',()=>{clearTimeout(fitTimer);fitTimer=setTimeout(fitToViewport,120);});
-window.addEventListener('orientationchange',()=>setTimeout(fitToViewport,200));
+window.addEventListener('resize',()=>{clearTimeout(fitTimer);fitTimer=setTimeout(()=>{fitToViewport();syncBatch();},120);});
+window.addEventListener('orientationchange',()=>setTimeout(()=>{fitToViewport();syncBatch();},200));
 
 const $=id=>document.getElementById(id);
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -957,7 +1012,10 @@ const curOff=()=>{
   return v>0?v:0;
 };
 const pos=()=>Math.max(0,audio.currentTime-curOff());     // 本曲内的真实位置
-const setPos=(t)=>{audio.currentTime=curOff()+Math.max(0,t);};
+const setPos=(t)=>{
+  const target=curOff()+Math.max(0,t);
+  try{audio.currentTime=target;return true;}catch(e){return false;}
+};
 
 /* 首页的四个数字和右下角时间轴。抽成函数是因为入库之后要重算、
    重绘一遍——只导入专辑却不更新文字和数字，等于说了一半的话。
@@ -1068,7 +1126,23 @@ function sampleBatch(n){
 }
 /* 换一批/切分类/搜索都从这里重建：墙面滚到一半再换一批，新的一批要回到顶上，
    否则会停在半空、开头几张全看不见。 */
-function build(){$('main').scrollTop=0;sample=sampleBatch(POOL_SIZE);render();}
+/* 一屏给多少张：手机 2 列 × 5 行，平板 12 张（竖 3 行、横 2 行），桌面才给落位算法 44 张备选。
+   张数按视口算而不是靠 CSS 硬塞——44 张塞进手机就是六千多像素的长页，按钮都埋在最底下。 */
+function batchSize(){
+  const w=innerWidth;
+  if(w<620)return 10;
+  if(w<1200)return 12;
+  return 44;
+}
+let POOL_SIZE=batchSize();
+function build(){
+  POOL_SIZE=batchSize();
+  $('main').scrollTop=0;
+  // 手机上滚动的是整个文档，#main 没有自己的滚动条；只清它的 scrollTop 不管用
+  if(innerWidth<=767){try{window.scrollTo(0,0);}catch(e){}}
+  sample=sampleBatch(POOL_SIZE);render();
+}
+function syncBatch(){if(batchSize()!==POOL_SIZE)build();}
 const FX=['fx-flip','fx-fly','fx-deal'];   // 三种过场，换一批时轮着用
 let fxIdx=0;
 function render(){
@@ -1082,7 +1156,7 @@ function render(){
   layoutWall();
   restoreInline();
 }
-const POOL_SIZE=44;                         // 一屏放不下这么多，多备一些，落位算法才有得挑
+// POOL_SIZE 由 batchSize() 按视口算，见上
 /* ===== 墙面落位：把封面随手撒开 =====
    底下是一层看不见的格子（保证一屏铺满、张数够），每张封面在格子里随机大小（0.62~1.1 格）、
    随机倾角（±8°）、随机推一点位置。允许相邻封面压住一角——地上那堆 CD 本来就是互相压着的，
@@ -1215,25 +1289,27 @@ function card(al,i){
 /* 换一批：旧的一批原地翻走（.leaving），换完新的一批从反面翻回来。
    两段各 340ms，重叠 40ms，连起来就是"翻过去、翻回来"，中间不会空一帧。 */
 let swapTimer=0,swapping=false;
+function spinShuffle(on){
+  ['shuffleBtn','shuffleMini'].forEach(id=>{const b=$(id);if(b)b.classList.toggle('spin',on);});
+}
 function swapBatch(){
-  const wall=$('wall'),btn=$('shuffleBtn');
+  const wall=$('wall');
   if(swapping)return;
   swapping=true;
-  if(btn)btn.classList.add('spin');
+  spinShuffle(true);
   if(wall){
     wall.classList.add('leaving');
     clearTimeout(swapTimer);
     swapTimer=setTimeout(()=>{
       build();                       // 只重建 #wall；「换一批」是静态节点，自己还在
-      const b=$('shuffleBtn');if(b)b.classList.add('spin');
-      setTimeout(()=>{const b2=$('shuffleBtn');if(b2)b2.classList.remove('spin');},520);
-      swapping=false;
+      spinShuffle(true);
+      setTimeout(()=>{spinShuffle(false);swapping=false;},520);
     },300);
   }else{build();swapping=false;}
 }
 // 「换一批」现在在工具栏里（#main 之外），是静态节点、不再随 build 重建，
 // 所以直接绑它自己；卡片是每次重建的，仍然走 #main 的委托。
-$('shuffleBtn').onclick=()=>swapBatch();
+['shuffleBtn','shuffleMini'].forEach(id=>{const b=$(id);if(b)b.onclick=()=>swapBatch();});
 $('main').onclick=e=>{
   const cp=e.target.closest('.card-play');
   if(cp){e.stopPropagation();inlinePlay(A[+cp.closest('.card').dataset.i],cp.parentElement);return;}
@@ -1813,10 +1889,11 @@ function syncLyric(force){
   }
   curLyricIdx=idx;
 }
-// 桌面端保留整曲缓存，移动端用浏览器分段加载。
 const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||
   (matchMedia&&matchMedia('(pointer:coarse)').matches&&/Macintosh/.test(navigator.userAgent));
-const MAX_PRELOAD=512*1024*1024;
+// 桌面端整曲预载上限 512MB，移动端压到 192MB：绝大多数单曲在 100MB 内，
+// 留出余量又不至于把手机内存吃光。超过上限仍旧边下边播。
+const MAX_PRELOAD=(MOBILE?192:512)*1024*1024;
 let srcReady=false;
 
 function isHttp(){return location.protocol==='http:'||location.protocol==='https:';}
@@ -1869,7 +1946,60 @@ function primeAudio(token){
   disarmMetaWatchdog();metaRetry=0;
   if(blobUrl){try{URL.revokeObjectURL(blobUrl);}catch(e){}blobUrl=null;}
   if(srcXhr){try{srcXhr.abort();}catch(e){}srcXhr=null;}
+  if(bgXhr){try{bgXhr.abort();}catch(e){}bgXhr=null;}
   srcPromise=null;
+}
+
+/* ===== 移动端：边播边把整首缓存成 Blob =====
+   Safari 播流式 FLAC 时，进度条只能拖到已经下载到的位置；而库里大多数曲目是从
+   整轨切出来的，帧头保留了专辑内的绝对采样号（第 4 首一上来就是 931s），
+   流式状态下 seekable 覆盖不到目标时间——表现就是"第一首能拖，后面拖不动"。
+   桌面端一直整首预载，所以没这个毛病。这里补上同一招：先出声，再后台拉整首，
+   拉完原地换 blob，从此随便拖。 */
+let bgXhr=null;
+function startMobilePreload(url,seq){
+  const conn=navigator.connection;
+  // 省流量模式不预拉：宁可拖不动，也别偷偷下掉几百 MB
+  if(!MOBILE||!isHttp()||(conn&&conn.saveData))return;
+  if(bgXhr){try{bgXhr.abort();}catch(e){}}
+  const xhr=new XMLHttpRequest();
+  bgXhr=xhr;
+  xhr.open('GET',url,true);
+  xhr.responseType='blob';
+  xhr.onreadystatechange=()=>{
+    if(xhr.readyState!==2||seq!==srcSeq||bgXhr!==xhr)return;
+    const len=+(xhr.getResponseHeader('Content-Length')||0);
+    // 超大单曲不硬塞进内存，仍旧边下边播
+    if(len>MAX_PRELOAD){if(bgXhr===xhr)bgXhr=null;try{xhr.abort();}catch(e){}}
+  };
+  xhr.onload=()=>{
+    if(bgXhr===xhr)bgXhr=null;
+    if(seq!==srcSeq)return;
+    if(xhr.status!==200&&xhr.status!==206)return;
+    const b=xhr.response;
+    if(!b||b.size>MAX_PRELOAD)return;
+    useBlobSource(b,seq);
+  };
+  xhr.onerror=()=>{if(bgXhr===xhr)bgXhr=null;};
+  xhr.ontimeout=()=>{if(bgXhr===xhr)bgXhr=null;};
+  xhr.send();
+}
+function useBlobSource(blob,seq){
+  if(seq!==srcSeq)return;
+  const t=pos(),wasPlaying=!audio.paused;
+  const old=blobUrl;
+  blobUrl=URL.createObjectURL(blob);
+  const onMeta=()=>{
+    if(seq!==srcSeq)return;
+    try{audio.currentTime=curOff()+Math.max(0,t);}catch(e){}
+    if(wasPlaying)audio.play().catch(()=>{});
+    if(old){try{URL.revokeObjectURL(old);}catch(e){}}
+  };
+  audio.addEventListener('loadedmetadata',onMeta,{once:true});
+  suppressEnded=true;                 // 换源瞬间浏览器可能报一次假的 ended
+  audio.src=blobUrl;
+  audio.load();
+  setTimeout(()=>{suppressEnded=false;},600);
 }
 
 // 真正开始下载（点播放时才走这里）
@@ -1882,9 +2012,14 @@ function startFetch(){
   if(!url)return;
   const seq=srcSeq;
 
-  // 移动端和 file:// 直接交给浏览器加载音频。
-  if(!isHttp()||MOBILE){
-    audio.src=url;audio.load();srcReady=true;return;
+  // file:// 只能交给浏览器自己读
+  if(!isHttp()){audio.src=url;audio.load();srcReady=true;return;}
+  // 手机/平板：先在点击手势里用流地址起播（iOS 只认手势内的 play），
+  // 同时后台把整首拉成 Blob；换源之后 seekable 覆盖全曲，进度条才拖得动。
+  if(MOBILE){
+    audio.src=url;audio.load();srcReady=true;
+    startMobilePreload(url,seq);
+    return;
   }
 
   srcPromise=new Promise((resolve,reject)=>{
@@ -2115,7 +2250,16 @@ function finishSeek(e){
   setTimeout(()=>{suppressEnded=false;},300);
 }
 prog.addEventListener('pointerup',finishSeek);
-prog.addEventListener('pointercancel',finishSeek);
+// 被系统手势打断时 clientX 可能是 0，按 finishSeek 去 seek 会"啪"地跳回开头；
+// 这种情况只收尾、不落针，保持手指松开前的位置
+function cancelSeek(e){
+  if(!dragPointer||dragPointer.id!==e.pointerId)return;
+  const resume=dragPointer.resume;
+  dragPointer=null;dragging=false;prog.classList.remove('dragging');
+  if(resume)resumeAfterSeek();
+  setTimeout(()=>{suppressEnded=false;},300);
+}
+prog.addEventListener('pointercancel',cancelSeek);
 // 续播不走淡入：贴耳拖动时用户要的是"立刻从这儿接着放"
 async function resumeAfterSeek(){
   setVolumeFactor(1);
@@ -2960,6 +3104,28 @@ $('importBtn').onclick=()=>{
   impCancel.textContent='从文件夹导入…';
   impCancel.onclick=()=>{impCancel.textContent='取消';impCancel.onclick=impHide;return ibOpen(null);};
 };
+
+/* ===== 封面动效开关 =====
+   系统开了「减弱动态效果」时，媒体查询会关掉翻封面。这里给一个明面上的开关：
+   默认跟随系统；点一下强制开/关，记在本地。 */
+const RMQ=matchMedia('(prefers-reduced-motion: reduce)');
+let fxPref=null;
+try{fxPref=localStorage.getItem('sirius-fx');}catch(e){}
+const fxOn=()=>fxPref==='on'||(fxPref!=='off'&&!RMQ.matches);
+function applyFx(){
+  document.documentElement.dataset.fx=fxPref==='on'?'on':(fxPref==='off'?'off':'auto');
+  const b=$('fxBtn');
+  if(b){b.textContent='封面动效：'+(fxOn()?'开':'关');b.classList.toggle('on',fxOn());}
+}
+$('fxBtn').onclick=()=>{
+  fxPref=fxOn()?'off':'on';
+  try{localStorage.setItem('sirius-fx',fxPref);}catch(e){}
+  applyFx();
+  if(fxPref==='on')build();   // 立刻重演一遍入场，给个反馈
+};
+if(RMQ.addEventListener)RMQ.addEventListener('change',()=>{if(!fxPref)applyFx();});
+applyFx();
+
 build();
 
 </script>
