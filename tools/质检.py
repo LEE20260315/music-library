@@ -84,8 +84,97 @@ RIPLOG = re.compile(
     re.I | re.M)
 
 
+# 双栏部分重复：去空白与常见标点后，intro 与 AI 最长公共片段 ≥40 字
+# （2026-12 扫出的 206 张「AI 挂碟评/生涯叙事」即此类，已全部归位，此检查防复发）
+DUP_NORM_RE = re.compile(r"[\s，。；：、“「」''《》！？、,.:;!?()（）\-—·…]")
+DUP_MIN_COMMON = 40
+DUP_MIN_LEN = 30
+
+
+def _dup_norm(s):
+    return DUP_NORM_RE.sub("", s or "")
+
+
+def _lcs_len(a, b):
+    """滚动 DP 求最长公共子串长度（字符级）。"""
+    prev = [0] * (len(b) + 1)
+    best = 0
+    for i in range(1, len(a) + 1):
+        ca = a[i - 1]
+        cur = [0] * (len(b) + 1)
+        for j in range(1, len(b) + 1):
+            if ca == b[j - 1]:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def _dup_common(intro, ai):
+    """归一化后公共长度：完全包含取短边，否则取前 400 字 LCS。"""
+    ni, na = _dup_norm(intro), _dup_norm(ai)
+    if not ni or not na:
+        return 0
+    if ni in na or na in ni:
+        return min(len(ni), len(na))
+    return _lcs_len(ni[:400], na[:400])
+
+
 def scan_intro(albums):
     """介绍字段问题。返回 dict 各分组。"""
+    same_ai, short_placeholder = [], []
+    dup_intro = []
+    web_residue, news_prefix = [], []
+    rip_log = []
+    intro_groups = collections.defaultdict(list)
+    ai_groups = collections.defaultdict(list)
+    for i, a in enumerate(albums):
+        intro = (a.get("intro") or "").strip()
+        ai = (a.get("artistInfo") or "").strip()
+        tag = "[%d] %s - %s" % (i, a.get("artist"), a.get("album"))
+        if intro and ai and intro == ai:
+            same_ai.append(tag)
+        if intro and len(intro) < 20:
+            short_placeholder.append((tag, intro))
+        if len(intro) >= DUP_MIN_LEN and len(ai) >= DUP_MIN_LEN:
+            common = _dup_common(intro, ai)
+            if common >= DUP_MIN_COMMON:
+                dup_intro.append((tag, common))
+        if WEB_RESIDUE.search(intro) or WEB_RESIDUE.search(ai):
+            web_residue.append(tag)
+        m = NEWS_PREFIX.match(intro) or NEWS_PREFIX.match(ai)
+        if m:
+            news_prefix.append((tag, m.group(0)))
+        for field, val in (("intro", intro), ("artistInfo", ai)):
+            if val and RIPLOG.search(val):
+                rip_log.append((tag, field, val.splitlines()[0][:60] if val.splitlines() else ""))
+        if intro:
+            intro_groups[norm(intro)].append(i)
+        if ai:
+            ai_groups[norm(ai)].append(i)
+
+    def cross_artist(groups):
+        out = []
+        for v in groups.values():
+            if len(v) < 2:
+                continue
+            if len({norm(albums[i].get("artist")) for i in v}) > 1:
+                out.append(v)
+        out.sort(key=lambda v: -len(v))
+        return out
+
+    dup_intro.sort(key=lambda p: -p[1])
+    return {
+        "same_ai": same_ai,
+        "short": short_placeholder,
+        "dup_intro": dup_intro,
+        "intro_cross": cross_artist(intro_groups),
+        "ai_cross": cross_artist(ai_groups),
+        "web_residue": web_residue,
+        "news_prefix": news_prefix,
+        "rip_log": rip_log,
+    }
     same_ai, short_placeholder = [], []
     web_residue, news_prefix = [], []
     rip_log = []
@@ -261,31 +350,38 @@ def write_report(albums, intro, covers, lyr, out_path):
     if len(intro["same_ai"]) > 40:
         w("- …（其余 %d 张略）" % (len(intro["same_ai"]) - 40))
     w("")
-    w("### 1.2 intro 短于 20 字（疑似填了编号/口号/专辑名）: %d 张" % len(intro["short"]))
+    w("### 1.2 intro 与 artistInfo 部分重叠 ≥40 字（传记/碟评错栏，防止双栏重复复发）: %d 张" % len(intro["dup_intro"]))
+    w("")
+    for t, c in intro["dup_intro"][:40]:
+        w("- %s（公共 %d 字）" % (t, c))
+    if len(intro["dup_intro"]) > 40:
+        w("- …（其余 %d 张略）" % (len(intro["dup_intro"]) - 40))
+    w("")
+    w("### 1.3 intro 短于 20 字（疑似填了编号/口号/专辑名）: %d 张" % len(intro["short"]))
     w("")
     for t, s in intro["short"]:
         w("- %s => `%s`" % (t, s))
     w("")
-    w("### 1.3 intro 被跨艺人多张专辑共用: %d 组" % len(intro["intro_cross"]))
+    w("### 1.4 intro 被跨艺人多张专辑共用: %d 组" % len(intro["intro_cross"]))
     w("")
     for v in intro["intro_cross"][:20]:
         w("- %d 张: " % len(v) + " | ".join(
             "%s《%s》" % (albums[i].get("artist"), albums[i].get("album")) for i in v[:5]))
     w("")
-    w("### 1.4 artistInfo 被跨艺人多张专辑共用: %d 组" % len(intro["ai_cross"]))
+    w("### 1.5 artistInfo 被跨艺人多张专辑共用: %d 组" % len(intro["ai_cross"]))
     w("")
     for v in intro["ai_cross"][:20]:
         w("- %d 张: " % len(v) + " | ".join(
             "%s《%s》" % (albums[i].get("artist"), albums[i].get("album")) for i in v[:5]))
     w("")
-    w("### 1.5 网页 Biography 残留/新闻前缀: %d 条" % (len(intro["web_residue"]) + len(intro["news_prefix"])))
+    w("### 1.6 网页 Biography 残留/新闻前缀: %d 条" % (len(intro["web_residue"]) + len(intro["news_prefix"])))
     w("")
     for t in intro["web_residue"]:
         w("- 网页残留: " + t)
     for t, s in intro["news_prefix"]:
         w("- 新闻前缀: %s => `%s`" % (t, s))
     w("")
-    w("### 1.6 抓轨日志/DR 报告/CUE 误入介绍栏: %d 条" % len(intro["rip_log"]))
+    w("### 1.7 抓轨日志/DR 报告/CUE 误入介绍栏: %d 条" % len(intro["rip_log"]))
     w("")
     for t, f, s in intro["rip_log"]:
         w("- %s 的 %s ← `%s`" % (t, f, s))
@@ -349,7 +445,7 @@ def write_report(albums, intro, covers, lyr, out_path):
 
 
 def must_fix_count(intro, covers, lyr):
-    return (len(intro["same_ai"]) + len(intro["short"])
+    return (len(intro["same_ai"]) + len(intro["short"]) + len(intro["dup_intro"])
             + len(intro["intro_cross"]) + len(intro["ai_cross"]) + len(intro["rip_log"])
             + len(covers["cross"])
             + len(lyr["no_ts"]) + len(lyr["too_short"])
