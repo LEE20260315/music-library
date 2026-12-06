@@ -136,6 +136,41 @@ STOP_WORDS = {"the", "a", "an", "of", "and", "to", "in", "on", "for", "my",
               "few", "many", "such", "another", "song", "music", "feat"}
 
 
+# 抓取匹配期专用：曲名净化 + 可选繁转简别名（只用于搜歌，不改 data.js、不改显示）。
+# 背景：库里大量抓轨碟曲名带「01-」序号、制表符艺人后缀，繁体碟还需简体别名网易云才搜得到；
+# 实测 2026-12-06 清洗+别名后，陈慧娴 1713 碟 miss→命中 11/11，反光镜 1170 脏名前缀命中。
+try:
+    from opencc import OpenCC as _OpenCC
+    _CC = _OpenCC("t2s")
+except Exception:
+    _CC = None
+
+_RESID_NUM = re.compile(r"^\s*\d{1,2}\s*[-.\u3001]\s*")
+
+
+def _strip_resid(t):
+    """去残留序号前缀与制表符后的艺人尾巴（与 data.js 清洗同口径，作兜底）。"""
+    s = str(t).split("\t", 1)[0]
+    s = _RESID_NUM.sub("", s)
+    s = s.strip()
+    return s or str(t)
+
+
+def title_variants(t):
+    """返回搜歌时依次尝试的曲名：原样 → 去残留序号 → 简体别名（繁体碟）。
+    命中校验仍走 decide / ne_decide / content_match，绝不放宽「不硬凑」的口径。"""
+    out = [t]
+    s = _strip_resid(t)
+    if s not in out:
+        out.append(s)
+    if _CC is not None:
+        for x in list(out):
+            y = _CC.convert(x)
+            if y not in out:
+                out.append(y)
+    return out
+
+
 def norm(s):
     """归一化：小写、去 (feat.)/(Remastered) 等括号噪声、去 feat. 尾巴、去 ' - '、去标点。"""
     if not s:
@@ -426,18 +461,23 @@ def ne_decide(track, artist, tn, an):
 
 
 def process_track(item, min_score):
-    """单首完整链路：lrclib（带专辑名 → 无专辑名）→ 网易云；全部网络异常都在
-    http_get_json 内消化，不会抛出。返回 (ai, ti, status, lrc, src)。"""
+    """单首完整链路：对每个候选曲名走 lrclib（带专辑名 → 无专辑名）→ 网易云。
+    候选曲名 = title_variants(原曲名)，覆盖序号/制表符/繁简，校验口径不变。
+    全部网络异常都在 http_get_json 内消化，不会抛出。返回 (ai, ti, status, lrc, src)。"""
     ai, ti, t, a, al, dur = item
     if title_is_inst(t):
         return ai, ti, "miss", None, ""
-    tn, an, aln = norm(t), norm(a), norm(al)
-    status, lrc = lrclib_decide(t, a, al, tn, an, aln, min_score, dur)
-    if status == "hit":
-        return ai, ti, "hit", lrc, "lrclib"
-    status, lrc = ne_decide(t, a, tn, an)
-    if status == "hit":
-        return ai, ti, "hit", lrc, "netease"
+    an, aln = norm(a), norm(al)
+    for cand in title_variants(t):
+        tn = norm(cand)
+        if not tn:
+            continue
+        status, lrc = lrclib_decide(cand, a, al, tn, an, aln, min_score, dur)
+        if status == "hit":
+            return ai, ti, "hit", lrc, "lrclib"
+        status, lrc = ne_decide(cand, a, tn, an)
+        if status == "hit":
+            return ai, ti, "hit", lrc, "netease"
     return ai, ti, "miss", None, ""
 
 
@@ -529,13 +569,27 @@ def write_report(state, albums):
     hits_n = sum(1 for v in done.values() if v == "hit")
     miss_n = processed - hits_n
     rate = (hits_n / processed * 100.0) if processed else 0.0
+    # 把 miss 拆成「器乐/纯音乐（预期无词）」与「人声未命中（真缺口）」：
+    # 原「命中率」把古典/Two Steps From Hell/影视配乐都算成 miss，46% 是假象；
+    # 真正该盯的是人声未命中，按它重排「缺口最多」榜。判定复用 title_is_inst。
     gaps = []
+    miss_inst = 0
     for ai, a in enumerate(albums):
         tracks = a.get("tracks") or []
-        m = sum(1 for ti in range(len(tracks)) if done.get("%d:%d" % (ai, ti)) == "miss")
-        if m:
-            gaps.append((m, ai, a, len(tracks)))
+        vm = 0
+        for ti in range(len(tracks)):
+            if done.get("%d:%d" % (ai, ti)) != "miss":
+                continue
+            if title_is_inst(tracks[ti].get("n") or ""):
+                miss_inst += 1
+            else:
+                vm += 1
+        if vm:
+            gaps.append((vm, ai, a, len(tracks)))
     gaps.sort(key=lambda x: (-x[0], x[1]))
+    miss_vocal = miss_n - miss_inst
+    vocal_pool = hits_n + miss_vocal
+    vrate = (hits_n / vocal_pool * 100.0) if vocal_pool else 0.0
     shard_n = 0
     if os.path.isdir(LYR_DIR):
         shard_n = sum(1 for n in os.listdir(LYR_DIR) if re.fullmatch(r"a\d+\.js", n))
@@ -546,15 +600,17 @@ def write_report(state, albums):
         "- 总曲目数: %d" % total,
         "- 已处理: %d" % processed,
         "- 命中: %d" % hits_n,
-        "- 未命中: %d" % miss_n,
-        "- 命中率: %.1f%%" % rate,
+        "- 未命中: %d（其中器乐/纯音乐·预期无词 %d，人声未命中·真缺口 %d）"
+        % (miss_n, miss_inst, miss_vocal),
+        "- 命中率(全量): %.1f%%" % rate,
+        "- 人声命中率: %.1f%%（命中 / (命中+人声未命中)，剔除器乐后的真实覆盖）" % vrate,
         "- 已写分片: %d 个（_lyrics/a<专辑下标>.js）" % shard_n,
         "",
-        "## 缺口最多的 20 张专辑（未命中曲目数）",
+        "## 缺口最多的 20 张专辑（人声未命中曲目数，已剔除器乐）",
         "",
     ]
     if gaps:
-        md.append("| 专辑下标 | 艺人 | 专辑 | 未命中/曲目数 |")
+        md.append("| 专辑下标 | 艺人 | 专辑 | 人声未命中/曲目数 |")
         md.append("|---:|---|---|---:|")
         for m, ai, a, n_tracks in gaps[:20]:
             artist = str(a.get("artist") or "").replace("|", "/")
