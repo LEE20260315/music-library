@@ -166,13 +166,16 @@ def title_terms(tn):
 
 
 def term_hits(tn, lrc):
-    """返回 (命中实词, 全部实词)，供串歌校验逐首比对使用。"""
+    """返回 (命中实词, 全部实词)，供串歌校验逐首比对使用。
+    除逐词正文外，另用去空格版正文比对：正文标点/空格会把曲名断串
+    （如《西北雨直直落》正文作「西北雨 直直落」），不去空格会误杀正确歌词。"""
     terms = title_terms(tn)
     if not terms:
         return [], []
     body = re.sub(r"\[.*?\]", "", lrc).lower()
     body = re.sub(r"[^\w\u4e00-\u9fff]+", " ", body)
-    hit = [t for t in terms if t in body]
+    body_ns = re.sub(r"\s+", "", body)
+    hit = [t for t in terms if t in body or t in body_ns]
     return hit, terms
 
 
@@ -396,8 +399,9 @@ def ne_artist_ok(song, an):
 
 
 def ne_decide(track, artist, tn, an):
-    """网易云路径（每首最多 2 次请求）：search 后只认「曲名证据」——归一化后曲名相等
-    或互相包含的候选；优先取第一条同时有艺人证据的，无则退回第一条纯曲名证据的；
+    """网易云路径（每首最多 2 次请求）：search 后只认「曲名+艺人双证据」——归一化后
+    曲名相等或互相包含、且 ne_artist_ok 通过的候选；曲名匹配但艺人对不上的不退回
+    （2026-12 发现：退回逻辑曾把他人同名/近名歌整碟抓进来，如 a1166《西北雨》10 首）。
     取其歌词并复用 TS_PAT，无 [mm:ss 时间戳不算命中。"""
     if not tn:
         return "miss", None
@@ -412,8 +416,6 @@ def ne_decide(track, artist, tn, an):
         if ne_artist_ok(song, an):
             pick = song
             break
-        if pick is None:
-            pick = song
     if pick is None or pick.get("id") is None:
         return "miss", None
     text = ne_lyric(pick.get("id"))
@@ -688,6 +690,37 @@ def clean_main(albums, state, hits, durs):
         if not obj:
             del hits[ai]
 
+    # 2d) 全量存量 hit 歌名实词审计：只出清单不自动降级。民歌/艺术歌曲大量
+    #     「歌名不入词」（如《在银色的月光下》首句「在那金色沙滩上」）与衬词歌
+    #     （《赏月舞》通篇「那路弯」），自动降级会大面积误杀；但整碟挂他人歌曲
+    #     （2026-12 发现 a1166《西北雨》10 首）只能靠这份清单人工兑换。
+    audit = []
+    for ai in hits:
+        tracks = albums[ai].get("tracks") or []
+        for ti_s, lrc in hits[ai].items():
+            ti = int(ti_s)
+            if ti >= len(tracks):
+                continue
+            if isinstance(lrc, list):
+                lrc = "\n".join(str(x) for x in lrc)
+            hit, terms = term_hits(norm(tracks[ti].get("n") or ""), str(lrc))
+            if terms and not hit:
+                first = next(iter(lyric_lines(lrc)), "")
+                audit.append((ai, ti, tracks[ti].get("n") or "", len(terms), first[:40]))
+    audit.sort(key=lambda r: (r[0], r[1]))
+    audit_path = os.path.join(BASE_DIR, "_logs", "歌词审计.md")
+    with open(audit_path, "w", encoding="utf-8") as f:
+        f.write("# 歌词审计：存量 hit 中歌名实词未入词的条目\n\n")
+        f.write("- 生成时间: %s\n" % datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        f.write("- 口径：歌名实词（去标点归一，含去空格比对）在歌词正文零命中。\n")
+        f.write("  民歌/艺术歌曲/衬词歌大量歌名不入词，本清单不等于错挂；\n")
+        f.write("  但整碟错挂（如 a1166《西北雨》曾整碟挂他人流行歌）只能靠人工兑换本清单兑出。\n")
+        f.write("- 条目数: %d\n\n" % len(audit))
+        for ai, ti, tn, nt, first in audit:
+            a = albums[ai]
+            f.write("- a%d 曲%d 《%s》 - %s | 实词%d个未中 | 歌词首行：%s\n"
+                    % (ai, ti, tn, a.get("artist"), nt, first))
+
     # 3) state 记 hit 但分片缺该曲 → 记 miss
     fixed_missing = 0
     for key, st in list(done.items()):
@@ -723,6 +756,7 @@ def clean_main(albums, state, hits, durs):
     print("- 无效 hit 降级 miss 并移出分片: %d 首" % len(invalid))
     print("- 串歌共用文本剔除降级: %d 首" % len(shared_bad))
     print("- 器乐/伴奏曲目与人声残片剔除降级: %d 首" % len(inst_bad))
+    print("- 歌名实词未入词（仅审计清单，未改动）: %d 首 -> _logs\\歌词审计.md" % len(audit))
     print("- hit 缺分片修正为 miss: %d 首" % fixed_missing)
     print("- 清空后删除的分片文件: %d 个" % removed_shards)
     g_hits = sum(1 for v in done.values() if v == "hit")
