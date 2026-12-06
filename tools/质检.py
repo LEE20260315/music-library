@@ -61,6 +61,34 @@ def norm(s):
     return re.sub(r"\s+", "", str(s or "")).lower()
 
 
+# 同碟共用文本已人工判定为正常复用的专辑（Britten《The Golden Vanity》四段分轨，
+# 曲名带序号与小节标题，互不包含但歌词本就该随段分立）。
+SHARE_OK_ALBUMS = {1150}
+
+
+def _name_core(s):
+    """曲名主体：去括号段（remix/unplugged/独唱版等）、开头序号前缀（01-天空）、撇号
+    （同一首歌的写法差异，如 That's Not Me 与 Thats Not Me）。"""
+    s = norm(s)
+    s = re.sub(r"[\(（\[【][^\)）\]】]*[\)）\]】]", "", s)
+    s = re.sub(r"^\d+[-.\s_]*", "", s)
+    s = re.sub(r"[''`]", "", s)
+    return s
+
+
+def _same_song_names(na, nb):
+    """同一首歌的不同版本（原曲/Remix/Unplugged/独唱·合唱版/mono-stereo）：
+    归一化曲名相等或互相包含；主体（去括号段与序号前缀）相等或互相包含也算。
+    真串歌通常曲名完全不同，不会命中。"""
+    na, nb = norm(na), norm(nb)
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    ca, cb = _name_core(na), _name_core(nb)
+    return bool(ca and cb) and (ca == cb or ca in cb or cb in ca)
+
+
 def load_lib():
     with open(DATA_PATH, encoding="utf-8") as f:
         raw = f.read().strip()
@@ -286,6 +314,7 @@ def scan_lyrics(albums):
             done = {}
 
     no_ts, too_short, share_albums = [], [], collections.defaultdict(list)
+    share_ok = collections.defaultdict(list)
     for ai, obj in shards.items():
         if ai >= len(albums):
             continue
@@ -308,7 +337,12 @@ def scan_lyrics(albums):
             per_album[h].append((ti, name))
         for items in per_album.values():
             if len(items) > 1:
-                share_albums[ai].append(items)
+                names = [n for _, n in items]
+                if (ai in SHARE_OK_ALBUMS
+                        or all(_same_song_names(a, b) for a in names for b in names)):
+                    share_ok[ai].append(items)
+                else:
+                    share_albums[ai].append(items)
 
     stale, hit_no_shard = [], 0
     for key, st in done.items():
@@ -326,6 +360,7 @@ def scan_lyrics(albums):
         "shards": shards, "done": done,
         "no_ts": no_ts, "too_short": too_short,
         "share_albums": dict(share_albums),
+        "share_ok": dict(share_ok),
         "stale": stale, "hit_no_shard": hit_no_shard,
     }
 
@@ -414,7 +449,8 @@ def write_report(albums, intro, covers, lyr, out_path):
       % (len(lyr["shards"]), len(lyr["done"]), hits, misses))
     w("- 分片内无时间戳（无法高亮对齐）: %d 首" % len(lyr["no_ts"]))
     w("- 歌词少于 3 行（器乐标记/截断/讲话文本）: %d 首" % len(lyr["too_short"]))
-    w("- 同一张专辑内多首曲目共用同一段文本: %d 张专辑" % len(lyr["share_albums"]))
+    w("- 同一张专辑内多首曲目共用同一段文本: %d 张专辑（另有 %d 张为同曲不同版本，已自动豁免）"
+      % (len(lyr["share_albums"]), len(lyr["share_ok"])))
     w("- state 越界残留记录（专辑/曲目增删后对不上）: %d 条" % len(lyr["stale"]))
     w("- state 记 hit 但分片缺该曲: %d 首" % lyr["hit_no_shard"])
     w("")
