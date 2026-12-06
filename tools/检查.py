@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-TARGET = HERE.parent / "音乐库.html"   # 音乐库.html 留在库根
+TARGET = HERE / "音乐库.html"   # 页面与 data.js/_lyrics/_covers/应用图标 统一在 依赖文件\（项目目录）
 LYRIC_DIR = HERE / "_lyrics"
 BAK_DIR = HERE / "_备份"          # --backup 的副本也放进备份目录，别堆在库根目录
 

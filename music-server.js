@@ -23,7 +23,7 @@ const zlib = require('zlib');
 const { URL } = require('url');
 
 const HERE = __dirname;                     // 项目目录：代码与数据文件都在「依赖文件」里
-const ROOT = path.dirname(HERE);            // 库根：无损/、音乐库.html、_隧道地址.txt 在这儿
+const ROOT = path.dirname(HERE);            // 库根：无损/、_隧道地址.txt 在这儿（页面与数据都在 HERE=依赖文件）
 const REAL_HERE = fs.realpathSync(HERE);    // 项目目录的真实路径，junction 检查要用
 const REAL_ROOT = fs.realpathSync(ROOT);    // 库根的真实路径，junction 检查要用
 const BAK_DIR = path.join(HERE, '_备份');   // data.js 的历史备份都放这儿，别堆在根目录
