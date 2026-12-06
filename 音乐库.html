@@ -654,6 +654,13 @@ html[data-fx="off"] .wall .card,html[data-fx="off"] .wall.leaving .card{animatio
   .shuffle-main{display:none}
   .shuffle-inline{display:inline-flex}
 }
+/* 1101–1199 的窄桌面：保留右侧足迹栏，只把封面墙切成网格，避免绝对落位在夹缝里叠图 */
+@media(min-width:1101px) and (max-width:1199px) and (min-height:621px){
+  .layout{grid-template-columns:minmax(0,1fr) 292px}
+  .layout>.sidebar{display:flex}
+  .shuffle-main{display:none}
+  .shuffle-inline{display:inline-flex}
+}
 /* 窗口很矮时不再钉死一屏：桌面也可能只剩四五百像素高，继续用绝对落位只会把封面叠成一团。
    这里退回文档流，让页面自己滚，封面走网格。 */
 @media(max-height:620px){
