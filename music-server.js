@@ -104,11 +104,8 @@ function parseRange(header, size) {
    _备份/ 里的 data.js 存档、启动器/*.vbs，写个文件名就能下载。而这个服务监听
    0.0.0.0，一开 Cloudflare 隧道，拿到网址的人也能这样读。
    现在只放行播放器真正用到的那几样，其余一律当作不存在。 */
-const PUBLIC_FILES = new Set([INDEX, 'data.js', 'durations.js',
-  'favicon.ico', 'favicon.svg', 'favicon-16.png', 'favicon-32.png', 'favicon-48.png',
-  'apple-touch-icon.png', 'apple-touch-icon-167.png', 'apple-touch-icon-152.png',
-  'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'manifest.webmanifest']);
-const PUBLIC_DIRS = ['无损', '_covers', '_lyrics'];
+const PUBLIC_FILES = new Set([INDEX, 'data.js', 'durations.js', 'manifest.webmanifest']);
+const PUBLIC_DIRS = ['无损', '_covers', '_lyrics', '应用图标'];
 function isPublicRel(rel) {
   const p = String(rel).split(path.sep).join('/');
   if (PUBLIC_FILES.has(p)) return true;
