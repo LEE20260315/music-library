@@ -12,7 +12,7 @@
  * 用法：node tunnel.js
  */
 
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -74,10 +74,25 @@ const PID_FILE = path.join(LOG_DIR, 'tunnel.pid');
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
+
+/* 同 watchdog.js：PID 会被回收，光看存在会误判成"已有隧道"，
+   于是这次启动直接放弃、地址还停在旧文件里。核一下命令行更稳。 */
+function isOurs(pid, mark) {
+  if (!isAlive(pid)) return false;
+  try {
+    const q = "try { $p = Get-CimInstance Win32_Process -Filter 'ProcessId=" + pid +
+      "'; if ($p -and $p.CommandLine -like '*" + mark + "*') { 'YES' } else { 'NO' } } catch { 'NO' }";
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q],
+      { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+    return out.toUpperCase().indexOf('YES') >= 0;
+  } catch (e) {
+    return true;
+  }
+}
 try {
   if (fs.existsSync(PID_FILE)) {
     const old = parseInt(fs.readFileSync(PID_FILE, 'utf8').trim(), 10);
-    if (old && old !== process.pid && isAlive(old)) {
+    if (old && old !== process.pid && isOurs(old, 'tunnel.js')) {
       log('已经有一条隧道在跑（PID ' + old + '），本次启动放弃。');
       process.exit(0);
     }

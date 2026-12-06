@@ -12,7 +12,7 @@
  * 用法：node watchdog.js
  */
 
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -56,10 +56,27 @@ function trimLog() {
 function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
+
+/* 只看 PID 在不在不够：PID 会被系统回收。2026-12-05 就是这样，旧的
+   watchdog.pid(10732) 落到了 svchost 身上，isAlive 说"活着"，看门狗判定
+   "已经在跑"直接退出，8099 空了 17 个小时没人拉。现在连命令行一起核，
+   脚本名对得上才算自己人。 */
+function isOurs(pid, mark) {
+  if (!isAlive(pid)) return false;
+  try {
+    const q = "try { $p = Get-CimInstance Win32_Process -Filter 'ProcessId=" + pid +
+      "'; if ($p -and $p.CommandLine -like '*" + mark + "*') { 'YES' } else { 'NO' } } catch { 'NO' }";
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', q],
+      { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+    return out.toUpperCase().indexOf('YES') >= 0;
+  } catch (e) {
+    return true;   // 查不出来就当它活着：宁可少开一个，也别开出两个
+  }
+}
 try {
   if (fs.existsSync(PID_FILE)) {
     const old = parseInt(fs.readFileSync(PID_FILE, 'utf8').trim(), 10);
-    if (old && old !== process.pid && isAlive(old)) {
+    if (old && old !== process.pid && isOurs(old, 'watchdog.js')) {
       log('已经有一个看门狗在跑（PID ' + old + '），本次启动放弃。');
       process.exit(0);
     }
@@ -122,7 +139,7 @@ let child = null;
 let startingSince = 0;
 
 function startServer(reason) {
-  if (child && isAlive(child.pid)) {
+  if (child && isOurs(child.pid, 'music-server.js')) {
     log('已有子进程 PID ' + child.pid + '，不重复启动');
     return;
   }
