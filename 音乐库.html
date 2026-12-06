@@ -193,6 +193,9 @@ html[data-theme="night"] .theme-btn .ic-moon{display:none}
 /* 唱片页自己有完整控制，底部迷你条就不必再挡一层 */
 .player.open ~ .mini{display:none!important}
 body.has-mini{padding-bottom:66px}
+/* 迷你条固定在底部，页脚必须给它让出高度，否则「封面动效」正好被盖住。
+   手机 / 平板 / 桌面统一处理：给 .wrap 底部留白，页面滚到底时页脚也在条子上方。 */
+body.has-mini .wrap{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .mini .mc{width:38px;height:38px;border-radius:50%;overflow:hidden;flex:none;background:var(--paper-3);box-shadow:var(--shadow)}
 /* 迷你条的封面本身就是一个 38px 的小圆盘，播放时跟着唱片页的黑胶一起转（复用 @keyframes spin），
    暂停即停；占位的 ♪ 不转。 */
@@ -225,7 +228,7 @@ body.has-mini{padding-bottom:66px}
    倒在地上。位置由 layoutWall() 试几十遍挑最好的一版，卡片自己是绝对定位的。 */
 .wallwrap{position:relative;height:100%;min-height:0;margin-right:20px}
 .wall{position:absolute;inset:0;perspective:1400px}
-.wall .card{position:absolute;text-align:left;transform:rotate(var(--rot,0deg));transform-style:preserve-3d;
+.wall .card{position:absolute;width:150px;text-align:left;transform:rotate(var(--rot,0deg));transform-style:preserve-3d;
   will-change:transform,opacity;animation:cardIn .6s cubic-bezier(.22,.8,.3,1) both;
   animation-delay:min(calc(var(--i,0) * 14ms),300ms)}
 .wall .cover-wrap{width:100%}
@@ -315,7 +318,7 @@ body.has-mini{padding-bottom:66px}
 .shuffle-main.spin{animation:shuffleNudge .5s ease}
 @keyframes shuffleNudge{0%{transform:translateY(-50%)}38%{transform:translateY(calc(-50% + 8px))}100%{transform:translateY(-50%)}}
 /* 窄屏：单列布局里没有那条边框可吸附，书签改回封面墙下方的圆钮 */
-@media(max-width:1100px){
+@media(max-width:1199px),(max-height:620px){
   .wallwrap{margin-right:0;height:auto}
   .wall{position:static;display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:16px}
   .wall .card{position:static;width:auto!important;transform:none;animation-name:cardIn}
@@ -644,12 +647,20 @@ html[data-fx="off"] .wall .card,html[data-fx="off"] .wall.leaving .card{animatio
 @media(prefers-reduced-motion:reduce){
   html:not([data-fx="on"]) .wall .card,html:not([data-fx="on"]) .wall.leaving .card{animation:none}
 }
-@media(max-width:1100px){
+@media(max-width:1199px),(max-height:620px){
   .layout{grid-template-columns:minmax(0,1fr)}
   .layout>.sidebar{display:none}
   .wall{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:14px}
   .shuffle-main{display:none}
   .shuffle-inline{display:inline-flex}
+}
+/* 窗口很矮时不再钉死一屏：桌面也可能只剩四五百像素高，继续用绝对落位只会把封面叠成一团。
+   这里退回文档流，让页面自己滚，封面走网格。 */
+@media(max-height:620px){
+  body{overflow-y:auto;overflow-x:hidden}
+  .wrap{height:auto;min-height:calc(100vh / var(--fit,1))}
+  .layout{flex:none}
+  #main{overflow:visible}
 }
 @media(max-width:620px){
   header{padding:18px 0 10px}
@@ -1144,6 +1155,7 @@ function sampleBatch(n){
 function batchSize(){
   const w=innerWidth;
   if(w<620)return 10;
+  if(innerHeight<620)return 12;
   if(w<1200)return 12;
   return 44;
 }
@@ -1166,7 +1178,7 @@ function render(){
   $('main').innerHTML=
     '<div class="wallwrap"><div class="wall '+FX[fxIdx%FX.length]+'" id="wall">'+sample.map((al,i)=>card(al,i)).join('')+'</div></div>';
   fxIdx++;
-  layoutWall();
+  queueLayoutWall();
   restoreInline();
 }
 // POOL_SIZE 由 batchSize() 按视口算，见上
@@ -1176,18 +1188,35 @@ function render(){
    整整齐齐反而不像；但每张的标题条一律留空：摆之前把新卡的标题条和别人的封面比一遍，
    压上了就抖小一点、再不行缩一点。所以压得随意，字永远看得清。
    首页只要一屏：格子放不下的卡不显示，不滚动。 */
-let wallTimer=0;
+let wallTimer=0,layoutTick=0; function queueLayoutWall(){
+  if(layoutTick)return;
+  layoutTick=requestAnimationFrame(()=>{
+    layoutTick=0;
+    layoutWall();
+    setTimeout(()=>ensureWallLaidOut(true),180);
+  });
+}
+/* 首帧时 #main 的高度有时还没算出来，layoutWall 会直接返回，卡片就停在未定位状态。 */
+function ensureWallLaidOut(retry){
+  const wall=$('wall');if(!wall)return;
+  if(innerWidth<=1199||innerHeight<=620)return;
+  const cards=Array.from(wall.querySelectorAll('.card'));if(!cards.length)return;
+  const placed=cards.filter(el=>el.style.left&&el.style.display!=='none').length;
+  if(placed>=Math.min(4,cards.length))return;
+  layoutWall();
+  if(retry)setTimeout(()=>ensureWallLaidOut(false),160);
+}
 function layoutWall(){
   const wall=$('wall');
-  if(!wall)return;
+  if(!wall)return -1;
   const cards=Array.from(wall.querySelectorAll('.card'));
-  if(!cards.length)return;
-  if(innerWidth<=1100){                     // 窄屏交回 CSS 网格
+  if(!cards.length)return 0;
+  if(innerWidth<=1199||innerHeight<=620){   // 窄屏/矮窗交回 CSS 网格
     for(const el of cards){el.style.left=el.style.top=el.style.width=el.style.display=el.style.zIndex='';el.style.removeProperty('--rot');}
-    return;
+    return -1;
   }
   const W=wall.clientWidth,H=wall.clientHeight;
-  if(!W||!H)return;
+  if(!W||!H)return 0;
   const CAP=44,gap=14;                      // CAP 与 CSS 里 .wall .card .cap 的高度必须一致
   /* 选列数：至少两行、至少 12 张，在满足的里面挑封面最大的那一种 */
   let pick=null;
@@ -1277,10 +1306,12 @@ function layoutWall(){
   for(let i2=n;i2<cards.length;i2++)cards[i2].style.display='none';
   recentQueue.push(new Set(cards.slice(0,n).map(el=>+el.dataset.i)));
   if(recentQueue.length>COOL_BATCHES)recentQueue.shift();
+  return n;
 }
 /* 「换一批」书签的位置全交给 CSS（.content 里 absolute + right:-26px），
    以前那个用 getBoundingClientRect 算 right 的函数只会因为 zoom 双重缩放而漂移，已经删掉。 */
-addEventListener('resize',()=>{clearTimeout(wallTimer);wallTimer=setTimeout(layoutWall,140);});
+addEventListener('resize',()=>{clearTimeout(wallTimer);wallTimer=setTimeout(queueLayoutWall,140);});
+addEventListener('load',()=>setTimeout(()=>ensureWallLaidOut(true),120));
 /* 墙上封面只标位深，采样率收进 title。
    为什么：那面墙的封面宽度是 90–196px 随机的，完整的「24bit / 176.4kHz」
    有 16 个字符，字号无论怎么缩都要占掉四成以上封面宽——小封面更甚，
@@ -1402,8 +1433,10 @@ function syncPlaybackUI(on=playing){
    收起唱片页不必打断音乐：播放/上一首/下一首/回唱片页都在这里。 */
 function updateMini(){
   const m=$('mini');
-  if(!cur){m.classList.remove('on');document.body.classList.remove('has-mini');return;}
-  m.classList.add('on');document.body.classList.add('has-mini');
+  const had=document.body.classList.contains('has-mini');
+  if(!cur){m.classList.remove('on');document.body.classList.remove('has-mini');if(had)queueLayoutWall();return;}
+  m.classList.add('on');
+  if(!had){document.body.classList.add('has-mini');queueLayoutWall();}
   const t=cur.tracks[curIdx]||{};
   $('miniTitle').textContent=t.n||cur.album;
   $('miniArtist').textContent=cur.artist+(cur.disc?' · '+cur.disc:'');
